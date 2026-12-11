@@ -28,6 +28,18 @@ python longsniff.py BONK --json   # machine-readable output
 
 Works with any Coingecko API key (the hackathon's Analyst key covers everything used here).
 
+## Web UI
+
+A single-file front-end ships with the repo (`index.html`): dark UI, score gauge, flags, on-chain authority chips. No JavaScript build step, no dependencies.
+
+```bash
+python app.py             # stdlib-only server, nothing to pip install
+# open http://localhost:8000
+```
+
+- Served by `app.py`, the page does live lookups through the `/api/sniff` proxy and your Coingecko key never leaves the server.
+- Hosted statically (GitHub Pages), it runs in **demo mode** with three baked-in sample reports: a healthy large-cap (Bonk, GREEN-ish), a brand-new pool flagged for age and wallet concentration (MOONCAT, CAUTION), and a token with live mint AND freeze authority (ANT, AVOID at score 0).
+
 ## How Coingecko API is used
 
 Longsniff is a data agent: every number in the report comes from the Coingecko API, and the agent's job is turning it into a decision.

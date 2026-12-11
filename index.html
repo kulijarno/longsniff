@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Longsniff - Solana token safety agent</title>
+<meta name="description" content="Paste a Solana mint. Know what you're buying before you ape. On-chain authority checks + Coingecko data, one verdict.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a0b10; --bg2:#0e1018; --card:#12141f; --card2:#161927;
+  --line:#232637; --txt:#e8eaf2; --mut:#8b90a7; --dim:#5b607a;
+  --green:#14F195; --purple:#9945FF; --amber:#F5B94B; --red:#FF5470;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  background:var(--bg); color:var(--txt);
+  font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  min-height:100vh; line-height:1.5;
+  background-image:radial-gradient(900px 420px at 85% -10%, rgba(153,69,255,.14), transparent 60%),
+                   radial-gradient(800px 400px at 0% 0%, rgba(20,241,149,.08), transparent 55%);
+}
+.wrap{max-width:780px;margin:0 auto;padding:48px 20px 64px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.logo{width:38px;height:38px;flex:none}
+h1{font-size:26px;font-weight:800;letter-spacing:-.5px}
+h1 .thin{color:var(--mut);font-weight:400}
+.tag{color:var(--mut);font-size:15px;margin-bottom:26px}
+.tag b{color:var(--txt);font-weight:600}
+.searchbar{display:flex;gap:10px;margin-bottom:14px}
+input#q{
+  flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:14px;
+  color:var(--txt);font-size:15px;padding:14px 16px;font-family:'JetBrains Mono',monospace;
+  outline:none;transition:border-color .15s, box-shadow .15s;
+}
+input#q:focus{border-color:var(--purple);box-shadow:0 0 0 3px rgba(153,69,255,.15)}
+input#q::placeholder{color:var(--dim)}
+button#go{
+  background:linear-gradient(120deg,var(--purple),var(--green));color:#0a0b10;border:0;border-radius:14px;
+  font-weight:800;font-size:14px;letter-spacing:.06em;padding:0 26px;cursor:pointer;flex:none;
+  transition:transform .12s, filter .15s;
+}
+button#go:hover{filter:brightness(1.1)} button#go:active{transform:scale(.97)}
+button#go:disabled{opacity:.55;cursor:wait}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.chip{
+  background:var(--card);border:1px solid var(--line);color:var(--mut);border-radius:999px;
+  font-size:12.5px;padding:6px 13px;cursor:pointer;font-family:'JetBrains Mono',monospace;
+  transition:all .15s;
+}
+.chip:hover{color:var(--txt);border-color:var(--purple)}
+.banner{
+  display:none;background:rgba(245,185,75,.08);border:1px solid rgba(245,185,75,.25);
+  color:var(--amber);border-radius:12px;padding:10px 14px;font-size:13px;margin:10px 0 0;
+}
+.banner code{background:rgba(245,185,75,.12);padding:1px 6px;border-radius:6px;font-family:'JetBrains Mono',monospace}
+#status{display:none;color:var(--dim);font-family:'JetBrains Mono',monospace;font-size:13px;margin:26px 0 8px;min-height:20px}
+#status .dots::after{content:'';animation:dots 1.2s steps(4) infinite}
+@keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+#err{display:none;background:rgba(255,84,112,.08);border:1px solid rgba(255,84,112,.3);color:var(--red);border-radius:12px;padding:12px 16px;font-size:14px;margin-top:16px}
+.card{
+  display:none;background:var(--card);border:1px solid var(--line);border-radius:20px;
+  margin-top:26px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45);
+}
+.cardtop{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:22px 24px 6px;flex-wrap:wrap}
+.tokname{font-size:21px;font-weight:800;letter-spacing:-.3px}
+.toksym{color:var(--purple);font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;margin-top:2px}
+.tokmeta{color:var(--dim);font-family:'JetBrains Mono',monospace;font-size:11px;margin-top:6px;word-break:break-all}
+.verdictbox{display:flex;align-items:center;gap:16px}
+.gauge{position:relative;width:86px;height:86px;flex:none}
+.gauge svg{transform:rotate(-90deg)}
+.gauge .val{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+}
+.gauge .val b{font-size:22px;font-weight:800;line-height:1}
+.gauge .val span{font-size:9px;color:var(--mut);letter-spacing:.08em}
+.vbadge{
+  display:inline-block;font-family:'JetBrains Mono',monospace;font-weight:700;font-size:13px;
+  letter-spacing:.06em;padding:6px 12px;border-radius:8px;margin-bottom:6px;
+}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;padding:18px 24px 4px}
+.stat{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 13px}
+.stat .k{color:var(--dim);font-size:10.5px;letter-spacing:.07em;text-transform:uppercase}
+.stat .v{font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;margin-top:2px;word-break:break-word}
+.stat .v .up{color:var(--green)} .stat .v .down{color:var(--red)}
+.authrow{display:flex;gap:10px;flex-wrap:wrap;padding:14px 24px 2px}
+.auth{
+  font-family:'JetBrains Mono',monospace;font-size:11.5px;padding:6px 11px;border-radius:8px;
+  border:1px solid var(--line);color:var(--mut);
+}
+.auth.active{border-color:rgba(255,84,112,.45);color:var(--red);background:rgba(255,84,112,.08)}
+.auth.revoked{border-color:rgba(20,241,149,.35);color:var(--green);background:rgba(20,241,149,.06)}
+.flags{padding:16px 24px 6px;display:flex;flex-direction:column;gap:8px}
+.flag{display:flex;gap:10px;align-items:baseline;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 13px;font-size:13.5px}
+.flag .sev{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:10.5px;letter-spacing:.05em;flex:none;padding:2px 7px;border-radius:5px}
+.flag.critical{border-left:3px solid var(--red)} .flag.critical .sev{color:var(--red);background:rgba(255,84,112,.1)}
+.flag.high{border-left:3px solid var(--amber)} .flag.high .sev{color:var(--amber);background:rgba(245,185,75,.1)}
+.flag.med{border-left:3px solid var(--dim)} .flag.med .sev{color:var(--mut);background:rgba(139,144,167,.1)}
+.flag .pts{color:var(--dim);font-family:'JetBrains Mono',monospace;font-size:11px;margin-left:auto;flex:none}
+.cleanclean{padding:16px 24px 6px;color:var(--green);font-size:13.5px}
+.cardfoot{border-top:1px solid var(--line);margin-top:14px;padding:12px 24px 16px;color:var(--dim);font-size:11.5px;font-family:'JetBrains Mono',monospace}
+footer{margin-top:36px;color:var(--dim);font-size:12.5px;text-align:center}
+footer a{color:var(--mut)}
+.how{margin-top:40px;border-top:1px solid var(--line);padding-top:26px;color:var(--mut);font-size:14px}
+.how h2{font-size:15px;color:var(--txt);margin:18px 0 8px;font-weight:600}
+.how li{margin:5px 0 5px 18px}
+.how code{background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-family:'JetBrains Mono',monospace;font-size:12.5px;color:var(--green)}
+@media(max-width:560px){
+  .wrap{padding:34px 16px 48px}
+  .searchbar{flex-direction:column}
+  button#go{padding:13px}
+  .cardtop{padding:18px 18px 4px}
+  .metrics{padding:14px 18px 2px;grid-template-columns:repeat(2,1fr)}
+  .flags,.authrow,.cleanclean{padding-left:18px;padding-right:18px}
+  .cardfoot{padding:12px 18px 16px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg class="logo" viewBox="0 0 40 40" fill="none">
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="40" y2="40"><stop stop-color="#9945FF"/><stop offset="1" stop-color="#14F195"/></linearGradient></defs>
+      <circle cx="20" cy="20" r="18.5" stroke="url(#lg)" stroke-width="3"/>
+      <circle cx="17" cy="17" r="7.5" stroke="#e8eaf2" stroke-width="3"/>
+      <path d="M22.5 22.5L30 30" stroke="#e8eaf2" stroke-width="3.4" stroke-linecap="round"/>
+    </svg>
+    <h1>Longsniff<span class="thin">.xyz</span></h1>
+  </header>
+  <p class="tag">Paste a Solana mint. Know what you're buying <b>before</b> you ape.</p>
+
+  <div class="searchbar">
+    <input id="q" placeholder="mint address or token symbol, e.g. BONK" spellcheck="false" autocomplete="off">
+    <button id="go">SNIFF</button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="banner" id="banner">Demo mode: showing sample reports baked into this page. Run <code>python app.py</code> from the repo for live lookups (needs a Coingecko API key in <code>.env</code>).</div>
+  <div id="status"><span id="statustext">sniffing</span><span class="dots"></span></div>
+  <div id="err"></div>
+  <div class="card" id="card"></div>
+
+  <div class="how">
+    <h2>How the verdict is built</h2>
+    <ul>
+      <li><b>Coingecko API</b> resolves the token and its deepest pool: liquidity, volume, FDV, market cap, price action, buy/sell balance, pool age, holder count, top-10 concentration, developer holding, honeypot flag, trust score.</li>
+      <li><b>Solana RPC</b> reads the SPL mint account directly and decodes the binary layout, so mint and freeze authority are on-chain proof, not a cached field.</li>
+      <li>The engine weighs every signal into flags and one 0-100 verdict: <span style="color:var(--green)">GREEN-ish</span>, <span style="color:var(--amber)">CAUTION</span>, <span style="color:#FF8A5B">HIGH RISK</span>, <span style="color:var(--red)">AVOID</span>.</li>
+    </ul>
+  </div>
+
+  <footer>
+    Data by Coingecko API &middot; on-chain checks via Solana RPC &middot; not financial advice<br>
+    <a href="https://github.com/kulijarno/longsniff">github.com/kulijarno/longsniff</a>
+  </footer>
+</div>
+
+<script>
+const DEMO = {"BONK": {"name": "Bonk", "symbol": "Bonk", "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "price": "0.00000188202821803484196125620650823296201556307802", "pool": "Bonk / SOL", "pool_age_days": 224.93759800570604, "liquidity_usd": 181704.1546, "vol24_usd": 121953.826120831, "fdv_usd": "165553287.058036", "mcap_usd": "165553287.058036", "price_change": {"m5": 0.411, "m15": 0.496, "m30": 0.186, "h1": 0.549, "h6": 1.416, "h24": 0.396}, "h1_buys": 110, "h1_sells": 166, "gt_score": 54.51208441558442, "gt_verified": true, "holders": 1015272, "top10_pct": 40.3926, "dev_holding_pct": 0.0, "websites": ["https://www.bonkcoin.com"], "twitter": "bonk_inu", "onchain": {"mint_authority": null, "freeze_authority": null, "decimals": 5, "supply": 8799425378296430577}, "flags": [{"points": 8, "severity": "med", "text": "Top 10 wallets hold 40% of supply"}], "score": 92.0, "verdict": "GREEN-ish"}, "MOONCAT": {"name": "MOONCAT", "symbol": "MOONCAT", "mint": "QrrPFUEtVZ3AWRFxZNgkbMmvQoyjEjcwGzq5gHvZmXF", "price": "0.00006551088447860823062103897689007154914589677745919520566124282", "pool": "MOONCAT / SOL", "pool_age_days": 0.8020848869328704, "liquidity_usd": 108141.8272, "vol24_usd": 6488730.61081994, "fdv_usd": "4119.618888358", "mcap_usd": null, "price_change": {"m5": 0.0, "m15": 0.0, "m30": 0.0, "h1": 0.0, "h6": 0.0, "h24": 71.974}, "h1_buys": 0, "h1_sells": 0, "gt_score": 68.31168831168831, "gt_verified": false, "holders": 8, "top10_pct": 99.9997, "dev_holding_pct": 0.0, "websites": ["https://gmgn.ai/sol/token/HrXVHg2C2ckdaKtVL9N1Ls8BjTi5v9gkV4XhXErcETCH"], "twitter": "bitcoincom/status/2131192243189068085", "onchain": {"mint_authority": null, "freeze_authority": null, "decimals": 6, "supply": 63231535161885}, "flags": [{"points": 20, "severity": "high", "text": "Pool is 19h old: brand-new listing"}, {"points": 15, "severity": "high", "text": "Top 10 wallets hold 100% of supply"}], "score": 65.0, "verdict": "CAUTION"}, "ANT": {"name": "Anthropic - Backpack Securities", "symbol": "ANT", "mint": "ANTBTZQ1EUuTxUs3tfeampxdqTWPHmwyJmcWj4xoAyNe", "price": "121.45346493382441899316803215420760302907332990521734367396208", "pool": "ANT / USDC", "pool_age_days": 22.128532664965277, "liquidity_usd": 50043.0337, "vol24_usd": 20676832.3232882, "fdv_usd": "6037719.94415111", "mcap_usd": null, "price_change": {"m5": 0.063, "m15": 0.024, "m30": -0.453, "h1": 0.241, "h6": 1.597, "h24": 4.815}, "h1_buys": 2776, "h1_sells": 2625, "gt_score": 74.02597402597402, "gt_verified": false, "holders": 27753, "top10_pct": 57.5812, "dev_holding_pct": 0.0, "websites": [], "twitter": null, "onchain": {"mint_authority": "239fb42cf90851ee65dfdf5fd151c4bdf4d7cda7ac179e556a6f9155be38b39e", "freeze_authority": "17f34b976beaede1328778fe0fd0a5ce7d8cddfd565d13362ea2f53b7853160f", "decimals": 6, "supply": 45807141326}, "flags": [{"points": 50, "severity": "critical", "text": "Mint authority is LIVE: the owner can print unlimited supply on-chain"}, {"points": 35, "severity": "critical", "text": "Freeze authority is LIVE: the owner can freeze every holder's tokens"}, {"points": 8, "severity": "med", "text": "Top 10 wallets hold 58% of supply"}, {"points": 10, "severity": "med", "text": "No website or X/Twitter linked"}], "score": 0.0, "verdict": "AVOID"}};
+let live = null;
+
+const $ = id => document.getElementById(id);
+const fmtUsd = x => {
+  if (x === null || x === undefined || isNaN(x)) return "?";
+  x = +x;
+  for (const [v, s] of [[1e9,"B"],[1e6,"M"],[1e3,"k"]]) if (Math.abs(x) >= v) return "$" + (x/v).toLocaleString(undefined,{maximumFractionDigits:1}) + s;
+  return "$" + x.toLocaleString(undefined,{maximumFractionDigits:0});
+};
+const fmtAge = d => d === null || d === undefined ? "?" : d < 1 ? (d*24).toFixed(0)+"h" : d < 30 ? d.toFixed(0)+"d" : d < 365 ? (d/30).toFixed(0)+"mo" : (d/365).toFixed(1)+"y";
+const VC = {"GREEN-ish":["#14F195","rgba(20,241,149,.08)","rgba(20,241,149,.4)"],
+            "CAUTION":["#F5B94B","rgba(245,185,75,.08)","rgba(245,185,75,.4)"],
+            "HIGH RISK":["#FF8A5B","rgba(255,138,91,.08)","rgba(255,138,91,.4)"],
+            "AVOID":["#FF5470","rgba(255,84,112,.1)","rgba(255,84,112,.45)"]};
+
+function esc(s){const d=document.createElement("div");d.textContent=String(s);return d.innerHTML}
+
+function render(d){
+  const [col,bgc,border] = VC[d.verdict] || VC["CAUTION"];
+  const pct = Math.max(0, Math.min(100, +d.score)) ;
+  const C = 2*Math.PI*36;
+  const pc = d.price_change || {};
+  const chip = (k,v,cls) => v===null||v===undefined ? "" :
+    `<div class="stat"><div class="k">${k}</div><div class="v${cls||""}">${v}</div></div>`;
+  const chg = k => pc[k]===null||pc[k]===undefined ? "?" :
+    `<span class="${pc[k]>=0?"up":"down"}">${pc[k]>=0?"+":""}${(+pc[k]).toFixed(1)}%</span>`;
+
+  let flags = "";
+  const fl = [...(d.flags||[])].sort((a,b)=>b.points-a.points);
+  if (!fl.length) flags = `<div class="cleanclean">No red flags found. Still do your own research.</div>`;
+  else flags = `<div class="flags">` + fl.map(f =>
+    `<div class="flag ${f.severity}"><span class="sev">${f.severity.toUpperCase()}</span><span>${esc(f.text)}</span><span class="pts">-${f.points}</span></div>`
+  ).join("") + `</div>`;
+
+  const oc = d.onchain || {};
+  $("card").innerHTML = `
+  <div class="cardtop">
+    <div>
+      <div class="tokname">${esc(d.name)}</div>
+      <div class="toksym">${esc(d.symbol||"")}</div>
+      <div class="tokmeta">${esc(d.mint||"")}</div>
+    </div>
+    <div class="verdictbox">
+      <div class="gauge">
+        <svg width="86" height="86" viewBox="0 0 86 86">
+          <circle cx="43" cy="43" r="36" stroke="#232637" stroke-width="8" fill="none"/>
+          <circle cx="43" cy="43" r="36" stroke="${col}" stroke-width="8" fill="none"
+            stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-pct/100)}"/>
+        </svg>
+        <div class="val"><b style="color:${col}">${Math.round(+d.score)}</b><span>/100</span></div>
+      </div>
+      <div><span class="vbadge" style="color:${col};background:${bgc};border:1px solid ${border}">${esc(d.verdict)}</span>
+      <div class="tokmeta">${esc(d.pool||"")}</div></div>
+    </div>
+  </div>
+  <div class="metrics">
+    ${chip("Price", d.price===null||d.price===undefined?"?":"$"+(+d.price).toPrecision(4))}
+    ${chip("Liquidity", fmtUsd(d.liquidity_usd))}
+    ${chip("24h Volume", fmtUsd(d.vol24_usd))}
+    ${chip("Pool age", fmtAge(d.pool_age_days))}
+    ${chip("FDV", fmtUsd(d.fdv_usd))}
+    ${chip("Market cap", fmtUsd(d.mcap_usd))}
+    ${chip("Holders", d.holders===null||d.holders===undefined?"?":(+d.holders).toLocaleString())}
+    ${chip("Top 10 hold", d.top10_pct===null||d.top10_pct===undefined?"?":(+d.top10_pct).toFixed(0)+"%")}
+    ${chip("Dev holding", d.dev_holding_pct===null||d.dev_holding_pct===undefined?"?":(+d.dev_holding_pct*100).toFixed(1)+"%")}
+    ${chip("Trust score", d.gt_score===null||d.gt_score===undefined?"?":Math.round(+d.gt_score)+"/100"+(d.gt_verified?" ✓":""))}
+    ${chip("1h trades", d.h1_buys===undefined||d.h1_buys===null?"?":d.h1_buys+"B / "+d.h1_sells+"S")}
+    ${chip("Price 1h", chg("h1"))}
+    ${chip("Price 6h", chg("h6"))}
+    ${chip("Price 24h", chg("h24"))}
+  </div>
+  <div class="authrow">
+    <span class="auth ${oc.mint_authority||""}">mint authority: ${oc.mint_authority? (oc.mint_authority===true||oc.mint_authority==="true"?"ACTIVE":"ACTIVE") : "revoked"}</span>
+    <span class="auth ${oc.freeze_authority||""}">freeze authority: ${oc.freeze_authority? (oc.freeze_authority===true||oc.freeze_authority==="true"?"ACTIVE":"ACTIVE") : "revoked"}</span>
+  </div>
+  ${flags}
+  <div class="cardfoot">Data by Coingecko API | on-chain checks via Solana RPC | not financial advice</div>`;
+  $("card").style.display = "block";
+}
+
+async function sniff(q){
+  q = (q||"").trim(); if (!q) return;
+  $("err").style.display = "none";
+  $("card").style.display = "none";
+  $("status").style.display = "block";
+  $("go").disabled = true;
+  const steps = ["resolving token","reading the deepest pool","checking authorities on-chain","counting the flags"];
+  let i = 0; $("statustext").textContent = steps[0];
+  const iv = setInterval(()=>{ i=(i+1)%steps.length; $("statustext").textContent = steps[i]; }, 700);
+  try{
+    let d = null;
+    if (live){
+      const r = await fetch("/api/sniff?q=" + encodeURIComponent(q));
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      d = j;
+    } else {
+      await new Promise(r=>setTimeout(r, 900));
+      d = DEMO[q.toUpperCase()] || Object.values(DEMO).find(x => (x.symbol||"").toUpperCase()===q.toUpperCase());
+      if (!d) throw new Error("Demo mode: this token has no sample report. Try Bonk, MOONCAT or the ANT mint, or run `python app.py` for live lookups.");
+    }
+    clearInterval(iv);
+    $("status").style.display = "none";
+    render(d);
+  }catch(e){
+    clearInterval(iv);
+    $("status").style.display = "none";
+    $("err").textContent = e.message;
+    $("err").style.display = "block";
+  }finally{
+    $("go").disabled = false;
+  }
+}
+
+$("go").onclick = () => sniff($("q").value);
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") sniff($("q").value); });
+
+(async ()=>{
+  try{
+    const r = await fetch("/api/sniff?q=ping-check", {method:"HEAD"});
+    live = r.status !== 404 || true; // server responds at all -> live mode available
+    live = r.ok || r.status === 400 || r.status === 404;
+  }catch(e){ live = false; }
+  if (live){
+    // server exists; a HEAD to any path echoes 200/404 from it either way
+    try{
+      const r = await fetch("/api/sniff?q=Bonk");
+      live = r.ok;
+    }catch(e){ live = false; }
+  }
+  if (!live) $("banner").style.display = "block";
+  const names = Object.values(DEMO).map(d => d.symbol || d.name);
+  $("chips").innerHTML = names.map(n => `<span class="chip" data-q="${esc(n)}">${esc(n)}</span>`).join("");
+  document.querySelectorAll(".chip").forEach(c => c.onclick = () => { $("q").value = c.dataset.q; sniff(c.dataset.q); });
+})();
+</script>
+</body>
+</html>

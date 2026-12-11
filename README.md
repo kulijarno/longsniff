@@ -49,8 +49,19 @@ Longsniff is a data agent: every number in the report comes from the Coingecko A
 | Resolve a symbol to a token + its pools | `/onchain/search/pools` |
 | Deepest pool: liquidity, volume, FDV, market cap, price changes, 1h buys/sells, pool age | `/onchain/networks/solana/pools/{address}` |
 | Token identity, trust score, holder count and top-10 concentration, developer holding, honeypot flag, socials | `/onchain/networks/solana/tokens/{mint}/info` |
+| Social footprint: watchlist users, community sentiment votes, whether it is trending on Solana and globally | `/coins/{id}`, `/search/trending`, `/onchain/networks/solana/trending_pools` |
 
 The scoring engine weighs each of these into red flags (thin liquidity, brand-new pool, sell pressure, vertical pumps, wallet concentration) and a 0-100 verdict.
+
+### The social-engineering pass
+
+On-chain data tells you the token is toxic. Social data tells you how you got tricked. Longsniff cross-checks the social footprint and flags manufactured hype:
+
+- **Fake socials**: the X "account" is a single status link, the "website" is really a scanner page (gmgn, dexscreener and friends). Real projects own their links.
+- **Hype without a crowd**: a vertical pump while almost nobody has the coin on a watchlist.
+- **Coordinated pump pattern**: trending on Solana + week-old pool + concentrated top-10 holders.
+
+Real-world catch on first day: a token at CAUTION on pure on-chain data scored HIGH RISK (30/100) once the social pass found its X link was one post and its "website" was a gmgn scanner page.
 
 ## How Solana is used
 

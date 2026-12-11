@@ -3,8 +3,12 @@
 
 Paste a Solana mint address (or a token symbol) and Longsniff finds the token's
 most active on-chain pool, cross-checks its authorities straight on the Solana
-RPC, and returns a sniff report: liquidity, volume, trade balance, pool age,
-holder concentration, and a risk verdict.
+RPC, reads the token's social footprint, and returns a sniff report:
+liquidity, volume, trade balance, pool age, holder concentration, watchlist and
+sentiment, trending status, and a risk verdict scored from 0 to 100.
+
+On top of on-chain checks it runs a social-engineering pass: manufactured hype
+patterns, fake or dummy social links, pump-without-a-crowd mismatches.
 
 Data by Coingecko API (pro-api.coingecko.com). On-chain checks via Solana RPC.
 """
@@ -14,7 +18,7 @@ from datetime import datetime, timezone
 CG = "https://pro-api.coingecko.com/api/v3"
 RPC = "https://api.mainnet-beta.solana.com"
 KEY = os.environ.get("COINGECKO_API_KEY", "")
-HDR = {"x-cg-pro-api-key": KEY, "User-Agent": "longsniff/0.2"}
+HDR = {"x-cg-pro-api-key": KEY, "User-Agent": "longsniff/0.3"}
 
 def _get(url, headers=None):
     req = urllib.request.Request(url, headers=headers or {})
@@ -36,8 +40,6 @@ def looks_like_mint(s):
 
 def truthy(x):
     return x is True or (isinstance(x, str) and x.strip().lower() in ("true", "yes", "1"))
-
-# ---------- data gathering ----------
 
 def token_info(mint):
     try:
@@ -61,7 +63,6 @@ def pool_detail(addr):
     return attrs, info
 
 def rpc_authorities(mint):
-    """Read the SPL mint account on-chain: real proof of mint/freeze authority."""
     out = {"mint_authority": None, "freeze_authority": None, "decimals": None, "supply": None}
     try:
         res = post_rpc("getAccountInfo", [mint, {"encoding": "base64"}])
@@ -78,6 +79,48 @@ def rpc_authorities(mint):
     except Exception:
         pass
     return out
+
+SCANNER_DOMAINS = ("gmgn.ai", "dexscreener.com", "birdeye.so", "geckoterminal.com",
+                   "photon-sol", "rugcheck.xyz", "dexscreens.com", "solanaprocessing")
+
+def coin_community(coin_id):
+    """Watchlist users + community sentiment for a token that has a Coingecko coin id."""
+    out = {}
+    if not coin_id:
+        return out
+    try:
+        d = cg_get(f"/coins/{coin_id}", localization="false", tickers="false",
+                   community_data="true", developer_data="false")
+        out["watchlist"] = d.get("watchlist_portfolio_users")
+        up = d.get("sentiment_votes_up_percentage"); down = d.get("sentiment_votes_down_percentage")
+        out["sentiment_up"] = up
+        out["sentiment_down"] = down
+        comm = d.get("community_data") or {}
+        for k in ("twitter_followers", "reddit_subscribers", "telegram_channel_user_count"):
+            if comm.get(k) is not None:
+                out[k] = comm[k]
+    except Exception:
+        pass
+    return out
+
+def trending_sets():
+    """Symbols trending on Coingecko globally + the trending Solana pool addresses."""
+    glob, sol_pools = set(), set()
+    try:
+        d = _get("https://api.coingecko.com/api/v3/search/trending")
+        for c in d.get("coins") or []:
+            sym = ((c.get("item") or {}).get("symbol") or "").upper()
+            if sym: glob.add(sym)
+    except Exception:
+        pass
+    try:
+        d = cg_get("/onchain/networks/solana/trending_pools", page="1")
+        for r in d.get("data") or []:
+            addr = (r.get("attributes") or {}).get("address")
+            if addr: sol_pools.add(addr)
+    except Exception:
+        pass
+    return glob, sol_pools
 
 def age_days(created_at):
     try:
@@ -104,8 +147,6 @@ def fmt_age(d):
     if d < 365: return f"{d / 30:.0f}mo"
     return f"{d / 365:.1f}y"
 
-# ---------- analysis ----------
-
 def analyze(mint, sym=None):
     info = token_info(mint)
     name = info.get("name") or sym or mint[:8]
@@ -116,7 +157,7 @@ def analyze(mint, sym=None):
     def v24(p):
         v = fnum((p["attributes"].get("volume_usd") or {}).get("h24")) or 0
         r = fnum(p["attributes"].get("reserve_in_usd")) or 0
-        return v if v > 0 else r * 0.01  # dead-pool fallback: rank by liquidity
+        return v if v > 0 else r * 0.01
     pools = sorted(pools, key=v24, reverse=True)
     if not pools: return None, "no pool found on Solana"
     pool = pools[0]
@@ -128,7 +169,15 @@ def analyze(mint, sym=None):
     liq = fnum(pa.get("reserve_in_usd")) or 0
     age = age_days(pa.get("pool_created_at") or "")
     onchain = rpc_authorities(info.get("address", mint))
-    # Coingecko's own indexed authority fields, used as cross-check
+    glob_trend, sol_trend = trending_sets()
+    social = coin_community(info.get("coingecko_coin_id"))
+    twitter = (info.get("twitter_handle") or "").strip()
+    websites = info.get("websites") or []
+    site_is_scanner = bool(websites) and all(any(sd in w.lower() for sd in SCANNER_DOMAINS) for w in websites)
+    twitter_is_fake = bool(twitter) and ("/status/" in twitter or twitter.startswith("http"))
+    discord = info.get("discord_url"); telegram = info.get("telegram_handle")
+    real_socials = bool((twitter and not twitter_is_fake) or (websites and not site_is_scanner))
+    watch = social.get("watchlist")
     cg_mint_auth = info.get("mint_authority")
     cg_freeze_auth = info.get("freeze_authority")
     mint_auth_on = truthy(onchain["mint_authority"]) or truthy(cg_mint_auth)
@@ -174,8 +223,17 @@ def analyze(mint, sym=None):
     gt = fnum(info.get("gt_score"))
     if gt is not None and gt < 40:
         flag(10, "med", f"Weak trust score ({gt:.0f}/100)")
-    if not (info.get("websites") or info.get("twitter_handle")):
-        flag(10, "med", "No website or X/Twitter linked")
+    if twitter_is_fake:
+        flag(15, "high", "X link is a single post, not a project account: the socials look manufactured")
+    if site_is_scanner:
+        flag(10, "med", "The listed 'website' is a scanner link, not a project site")
+    if not real_socials and not (discord or telegram):
+        flag(10, "med", "No project X account, website, discord or telegram linked")
+    if sol_trend and (pa.get("address") in sol_trend) and age is not None and age < 7 \
+            and top10 is not None and top10 > 50:
+        flag(15, "high", "Trending on Solana with a week-old pool and concentrated top-10: coordinated pump pattern")
+    if watch is not None and ((ch.get("h6") or 0) > 50 or (ch.get("h24") or 0) > 150) and watch < 5000:
+        flag(10, "med", f"Big pump but almost nobody is watching this coin ({watch:,} on watchlist): hype is thin")
 
     score = max(0.0, score)
     if any(f["severity"] == "critical" for f in flags): verdict = "AVOID"
@@ -194,9 +252,15 @@ def analyze(mint, sym=None):
         "dev_holding_pct": fnum(info.get("developer_holding_percentage")),
         "websites": info.get("websites"), "twitter": info.get("twitter_handle"),
         "onchain": onchain, "flags": flags, "score": score, "verdict": verdict,
+        "social": {
+            "twitter": None if twitter_is_fake else twitter,
+            "twitter_flag": twitter_is_fake, "website": None if site_is_scanner else (websites[0] if websites else None),
+            "discord": discord, "telegram": telegram,
+            "watchlist": watch, "sentiment_up": social.get("sentiment_up"),
+            "trending_global": sym.upper() in glob_trend if sym else False,
+            "trending_solana": bool(pa.get("address") and pa.get("address") in sol_trend),
+        },
     }, None
-
-# ---------- render ----------
 
 def report(d):
     color = {"AVOID": "\033[91m", "HIGH RISK": "\033[91m", "CAUTION": "\033[93m", "GREEN-ish": "\033[92m"}.get(d["verdict"], "")
@@ -217,6 +281,19 @@ def report(d):
         L.append(f"coingecko trust score: {d['gt_score']:.0f}/100" + (" (verified)" if d.get("gt_verified") else ""))
     if d.get("dev_holding_pct") is not None:
         L.append(f"developer holding: {d['dev_holding_pct'] * 100:.1f}%")
+    so = d.get("social") or {}
+    parts = []
+    if so.get("twitter"): parts.append("X @" + so["twitter"])
+    elif so.get("twitter_flag"): parts.append("X link is fake")
+    if so.get("website"): parts.append("site " + so["website"])
+    if so.get("watchlist") is not None: parts.append(f"watchlist {so['watchlist']:,}")
+    if so.get("sentiment_up") is not None: parts.append(f"sentiment {so['sentiment_up']:.0f}% up")
+    tr = []
+    if so.get("trending_solana"): tr.append("trending on Solana")
+    if so.get("trending_global"): tr.append("trending globally")
+    if tr: parts.append(", ".join(tr))
+    if parts:
+        L.append("social: " + " | ".join(parts))
     L.append("")
     if not d["flags"]:
         L.append("no red flags found. still do your own research.")
